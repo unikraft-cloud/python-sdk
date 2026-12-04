@@ -11,7 +11,6 @@ from . import models_gen as models
 from .auth_gen import AuthApi
 from .images_gen import ImagesApi
 from .metros_gen import MetrosApi
-from .node_activation_service_gen import NodeActivationServiceApi
 from .node_service_gen import NodeServiceApi
 
 __all__ = [
@@ -21,7 +20,6 @@ __all__ = [
     "ControlPlaneApi",
     "ImagesApi",
     "MetrosApi",
-    "NodeActivationServiceApi",
     "NodeServiceApi",
     "models",
 ]
@@ -47,5 +45,4 @@ class ControlPlaneApi(ApiClientGroup):
         self.auth = AuthApi(self.config)
         self.images = ImagesApi(self.config)
         self.metros = MetrosApi(self.config)
-        self.node_activation = NodeActivationServiceApi(self.config)
         self.nodes = NodeServiceApi(self.config)

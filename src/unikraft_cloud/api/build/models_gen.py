@@ -26,8 +26,8 @@ The state of a build. A build starts as `waiting` or `running` and ends as
 and then becomes `running`. |
 | `running`   | The build waits for a build slot or for its builder, or is
 being built. |
-| `succeeded` | The build finished and every output was pushed; see
-`result`. |
+| `succeeded` | The build finished and every output was pushed or imported;
+see `result`. |
 | `failed`    | The build failed; see `error`. |
 | `cancelled` | The build was cancelled before it finished; `error` says so.
 |
@@ -41,59 +41,84 @@ ErrorCode = Literal[
     "not_found",
     "conflict",
     "too_many_builds",
+    "rate_limited",
     "internal",
     "failed",
     "cancelled",
     "interrupted",
     "builder_quota",
+    "no_metro",
+    "forbidden",
 ]
 """
 The reason a request, or a build, failed.
 
-The first eight codes are answered by the API together with the HTTP status
-code given. The last four are the `code` of the `error` of a build whose
-`status` is `failed` or `cancelled`, both in the build itself and in the
-last
-event of its progress stream.
+The first nine codes, `builder_quota`, `no_metro` and `forbidden` are
+answered by the API together
+with the HTTP status code given. `failed`, `cancelled`, `interrupted` and
+`builder_quota` are the `code` of the `error` of a build whose `status` is
+`failed` or `cancelled`, both in the build
+itself and in the last event of its progress stream.
 
 | Code               | Description |
 |--------------------|-------------|
 | `invalid`          | `400`: the request is malformed, or a value in it is
 not valid: the body is not JSON, a required field is missing, a source has
 more than one of `session`, `git` and `url`, an image reference does not
-parse, an inline Kraftfile does not parse or cannot be built, ... |
+parse, a volume output has a `kraftfile` or more than one platform, an
+inline Kraftfile does not parse or cannot be built, a session does not
+advertise a method the build needs, the caller's token cannot push an image
+output to its repository, the request without its secret values is larger
+than 64 KiB, ... |
 | `unsupported`      | `400`: the request uses a part of the full build API,
 or of the Kraftfile, that this service does not support yet. Nothing is
 ignored silently. |
 | `unauthenticated`  | `401`: the request carries no bearer token, or one
 that the platform does not accept. |
 | `auth_unavailable` | `502`: the token could not be validated because the
-platform did not give a usable answer. Retrying later is the right response.
-|
+platform did not give a usable answer. `503`, with `Retry-After`, while the
+service checks too many tokens at once. Retrying later is the right
+response. |
 | `not_found`        | `404`: no build with this ID belongs to the caller's
 tenant. The build of another tenant is indistinguishable from a build that
-does not exist. |
+does not exist. Or the caller has no builder of this name. |
 | `conflict`         | `409`: the build is still waiting or running, so its
 record cannot be deleted yet; cancel it first. Or the build does not wait
-for a session, or already has one. Or the `builder` of the request conflicts
-with the existing builder of that name. |
+for a session, already has one connected, had a session with another ID, or
+another user started it. Or the `builder` of the request, or the builder to
+create, conflicts with the existing builder of that name. Or the instance of
+the builder to delete has a delete lock. |
 | `too_many_builds`  | `429`: the caller's tenant already has as many builds
-running or waiting as it may. Submit the build again once one of them has
-finished. |
+running or waiting as it may, or the platform limits the rate of its
+requests. Submit the build again once one of them has finished, or later. |
+| `rate_limited`     | `429`, with `Retry-After`: the platform refused too
+many tokens from the caller's address. Wait as long as `Retry-After` says. |
 | `internal`         | `500`: the service could not handle the request,
-through no fault of the request; the details are in the service's log. `503`
-while the service is shutting down. Retrying later is the right response. |
-| `failed`           | The build itself failed: a source could not be
-fetched, a Kraftfile read from a source did not parse, a build step exited
-non-zero, the push was refused. The message is the error buildkit or the
-pipeline reported. |
+through no fault of the request; the details are in the service's log. `502`
+when the request did not reach the replica that handles it, or when the
+caller's builder failed, with the builder's error as the message. `503`
+while the service is shutting down or out of storage. Retrying later is the
+right response, except for the error of a builder, whose message says what
+failed. A create that got `502` may have started. |
+| `failed`           | The build itself failed: no session attached in time,
+the client's session ended during the build, a source could not be fetched,
+a Kraftfile read from a source did not parse, a build step exited non-zero,
+the push was refused, the volume of an output does not exist or refused the
+import. The message is the error buildkit or the pipeline reported. |
 | `cancelled`        | The build was cancelled by a request to the cancel
 endpoint. |
-| `interrupted`      | The service restarted while the build was running, so
-the build was lost. It can be submitted again. |
-| `builder_quota`    | The builder of the build could not be created or
-started because the tenant is over its quota. Free resources or raise the
-quota, then submit the build again. |
+| `interrupted`      | The service restarted, or lost the replica that ran
+the build, while the build was running, so the build was lost. It can be
+submitted again. |
+| `builder_quota`    | `403`: the builder to create could not be created
+because the tenant is over its quota. Or, as the error of a build: the
+builder of the build, or the instance that imports it into a volume, could
+not be created or started because the tenant is over its quota. Free
+resources or raise the quota, then submit the build again. |
+| `no_metro`         | `403`: the caller's organization has none of the
+metros that the service builds in. |
+| `forbidden`        | `403`: the caller's organization does not have the
+`org:builds` permission. |
 """
 
 
@@ -116,6 +141,13 @@ class Build(BaseModel):
     """The state of the build."""
     builder: str | None = None
     """The name of the builder the build runs on."""
+    metro: str | None = None
+    """
+    The URL of the API of the metro of that builder: the one that the build
+    tries first, until it started. Absent for a build that the service did
+    not run in a metro.
+    It is not always the metro of a volume of `output`.
+    """
     kraftfile: Kraftfile | None = None
     """
     The Kraftfile of the request. Absent for a build without one, and for a
@@ -125,6 +157,29 @@ class Build(BaseModel):
     """
     The contexts of the request, where the build gets its files from. Absent
     for a build from before the service kept its requests.
+    """
+    platforms: list[str] | None = None
+    """The platforms of the request. Absent when the request names none."""
+    build_args: dict[str, str] | None = None
+    """The build args of the request, by name. Absent when it has none."""
+    target: str | None = None
+    """The Dockerfile stage of the request. Absent when it names none."""
+    no_cache: bool | None = None
+    """Whether the request ignores the builder's cache."""
+    secrets: list[str] | None = None
+    """
+    The IDs of the secrets of the request, sorted. The service does not keep
+    their values. Absent when the request has none.
+    """
+    registries: list[str] | None = None
+    """
+    The registry hosts of the request, sorted. The service does not keep
+    their credentials. Absent when the request has none.
+    """
+    output: list[BuildOutput] | None = None
+    """
+    The outputs of the request, where the build goes. Absent for a build from
+    before the service kept its requests.
     """
     session: str | None = None
     """
@@ -209,10 +264,10 @@ class BuildEvent(BaseModel):
     """
 
 
-class BuildOutput(BaseModel):
+class BuildHints(BaseModel):
     """
-    Where the result of a build goes: exactly one of an image, named by `image`,
-    or a volume, named by `volume`.
+    Hints on how to handle a build request. They do not change what the build
+    builds.
     """
 
     # Fields the specification does not describe are kept rather than dropped,
@@ -221,21 +276,85 @@ class BuildOutput(BaseModel):
     # missing one fails at construction rather than at the server.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
+    cache: str | None = None
+    """
+    A name for what the build builds, such as a repository or a project.
+    The service tries to run builds with the same name on the same builder,
+    so that they share its cache. Empty or absent means the URL of
+    `contexts.context` without its query, followed by its `subdir`, and no
+    name for a session context. Only builds on `default` use it.
+    """
+    dedupe: str | None = None
+    """
+    A key that the caller computes from the files that the build reads from
+    its sources, for example a hash of the contexts and of a Kraftfile from a
+    source. The service makes the key of the build from it, from the rest of
+    the request except `output`, `builder`, `hints.cache`, `hints.metros`,
+    `no_cache`, `registries` and the values of `secrets`, and from the version
+    of the
+    service's image builder. When a build of the caller's tenant with the
+    same key and `output` is `running` or `succeeded`, the request is answered
+    with that build and `200`, and no new build starts. Else, when a build
+    with the same key `succeeded`, the new build pushes its image, or imports
+    its filesystem, to the new `output`, and builds the image only if it
+    cannot read it. A request with `no_cache` always starts a new build. Failed
+    builds do not count, and
+    neither do cancelled builds, from the cancel on. When the service runs
+    more than one replica, a build cancelled on another one counts until it
+    ends. A build that reads from
+    the client's session is never shared: its request always starts a new
+    build.
+    """
+    metros: list[str] | None = None
+    """
+    The metros that the build may run in: names of metros, or the URLs of
+    their APIs. The build runs in the first that answers, in the order of
+    the service, and `metro` of the build tells which. Each must be a metro
+    of the caller's organization that the service builds in, else the
+    request is `invalid`. Absent means each of those metros. With them, no
+    architecture of `platforms` builds in another metro.
+    """
+
+
+class BuildOutput(BaseModel):
+    """
+    Where the result of a build goes: exactly one of an image, named by `image`,
+    or a volume, named by `volume`.
+    """
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
     image: str | None = None
     """
     The reference to push the built image to, including the tag. The caller
     picks the tag, and checks whether it already exists. The push is done with
     the caller's token, unless `registries` has credentials for its registry.
+    A registry at a private address is `invalid` on a service that only
+    reaches public addresses. At a registry that the caller's token signs in
+    to and that `registries` has no login for, the service checks when it
+    creates the build that the token can push to the repository, and a
+    refused push is `invalid`.
     """
     volume: str | None = None
     """
     The name or UUID of an existing volume to import the built filesystem
-    into. Only valid for a build of a single platform. Not supported yet.
+    into, as cpio, through a short-lived instance in the metro of the volume
+    that runs with the caller's token. A volume that does not exist is not
+    created. Only valid for a build without a `kraftfile`, of a single
+    platform.
     """
     metro: str | None = None
     """
-    The metro of `volume`, only needed when its name is ambiguous. Only valid
-    with `volume`. Not supported yet.
+    The metro of `volume`: the name of a metro of Unikraft Cloud, or the https
+    URL of the API
+    of any other metro. Only valid with `volume`. Defaults to the first
+    metro that the build may run in, in the order of the service, also when
+    that metro does not answer and the build runs in another one: name the
+    metro of a volume that is not there.
     """
 
 
@@ -294,19 +413,24 @@ class Builder(BaseModel):
     the
     caller's account. Builds on the same builder share its cache. A builder that
     does not exist yet is created from these fields; for one that does, every
-    field but `name` only has to match it, and one that conflicts is a `409`.
+    field but `name` and `autokill` only has to match it, and one that conflicts
+    is a `409`.
     """
 
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
-    # A field the specification requires is required here too, so a request
-    # missing one fails at construction rather than at the server.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
     name: str | None = None
     """The name of the builder. Empty means `default`."""
     image: str | None = None
-    """The buildkit image the builder boots. Defaults to the service's."""
+    """
+    The buildkit image the builder boots. Defaults to the service's. An
+    existing builder matches it by repository, and by registry, tag or digest
+    when both name one.
+    """
     vcpus: int | None = None
     """The vCPUs of the builder."""
     memory_mb: int | None = None
@@ -314,7 +438,10 @@ class Builder(BaseModel):
     cache_mb: int | None = None
     """The size of the builder's cache volume, in MiB."""
     autokill: BuilderAutokill | None = None
-    """Delete the builder once it has been idle for a while."""
+    """
+    Delete the builder once it has been idle for a while, set when it is
+    created.
+    """
 
 
 class BuilderAutokill(BaseModel):
@@ -322,15 +449,81 @@ class BuilderAutokill(BaseModel):
 
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
-    # A field the specification requires is required here too, so a request
-    # missing one fails at construction rather than at the server.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
     time_ms: int | None = None
     """
-    Delete the builder and its cache once it has had no running build for this
-    many milliseconds. `0` (the default) never does.
+    Delete the builder and its cache once it has scaled to zero for this many
+    milliseconds, past the cooldown that follows its last build. `0` never
+    does. Without it, `default` is deleted after 7 days and a named builder
+    never is. A delete lock on the builder's instance keeps it.
     """
+
+
+class BuilderInstance(BaseModel):
+    """The instance a builder runs as, which the platform's API answers for."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    uuid: str | None = None
+    """The UUID of the instance."""
+    name: str | None = None
+    """The name of the instance."""
+    metro: str | None = None
+    """The metro of the instance."""
+
+
+class BuilderStatus(BaseModel):
+    """A builder of the caller's tenant, and the builds the service runs on it."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    name: str | None = None
+    """The name of the builder."""
+    default: bool | None = None
+    """Whether builds without a `builder` run on it."""
+    builds: list[Build] | None = None
+    """The builds of the tenant running on the builder now."""
+    waiting_builds: int | None = None
+    """
+    The number of builds of the tenant that have not started on the builder,
+    or on any builder of the pool for `default`: those that wait for a build
+    slot, with status `running`, and those that wait for their client's
+    session, with status `waiting`.
+    """
+    max_builds: int | None = None
+    """
+    The number of builds that each replica of the service runs on the builder
+    at once; more wait. The replicas do not share their slots, so `builds` can
+    hold more than this number.
+    """
+    instance: BuilderInstance | None = None
+    """The instance of the builder, for its image, sizes and state."""
+
+
+class BuilderUsage(BaseModel):
+    """How much of a builder's cache its records take."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    reclaimable_bytes: int | None = None
+    """The bytes of the records that no build uses, which a prune frees."""
+    total_bytes: int | None = None
+    """The bytes of all the records."""
 
 
 class CreateBuildRequest(BaseModel):
@@ -344,10 +537,10 @@ class CreateBuildRequest(BaseModel):
 
     kraftfile: Kraftfile | None = None
     """
-    The Kraftfile to build. Without one, the build uses a Kraftfile with
-    `runtime: base-compat:latest` and `rootfs: ./Dockerfile`, so its rootfs
-    is `contexts.context` built with the file `Dockerfile`, or with the one
-    that `contexts.dockerfile` gives.
+    The Kraftfile to build. Without one, the build is the kernel-less image
+    of `contexts.context` built with the file `Dockerfile`, or with the one
+    that `contexts.dockerfile` gives, for x86_64 unless `platforms` names
+    others.
     """
     contexts: BuildContexts
     """The contexts to build from."""
@@ -355,23 +548,34 @@ class CreateBuildRequest(BaseModel):
     """
     The platforms to build for. Only the architecture selects, so `x86_64` is
     `linux/amd64`. Defaults to the targets of the Kraftfile, or to `x86_64`
-    when it has none.
+    when it has none. With several architectures, an architecture that the
+    service builds in a metro of its own builds there, on a builder of the
+    caller's account in that metro.
     """
     build_args: dict[str, str] | None = None
-    """The values of the Dockerfile's `ARG`s, by name."""
+    """
+    The values of the Dockerfile's `ARG`s, by name. The record of the build
+    keeps them and answers them, so pass credentials as `secrets` instead.
+    """
     target: str | None = None
     """The Dockerfile stage to build. Defaults to the last one."""
     no_cache: bool | None = None
     """Ignore the builder's cache, like `--no-cache`."""
     builder: Builder | None = None
     """
-    The builder to run on. Defaults to the one named `default`. Not supported
-    yet.
+    The builder to run on. Defaults to `default`, which runs each build on
+    one of `default`, `default-2`, ..., as many as the service allows: the
+    first with a free slot, in the order that `hints.cache` gives.
+    """
+    hints: BuildHints | None = None
+    """
+    Hints on how to handle the request: where to run the build, and which
+    existing build to answer instead.
     """
     secrets: dict[str, Secret] | None = None
     """The secrets the build can mount, by ID."""
     ssh: dict[str, SSHAgent] | None = None
-    """The SSH agents the build can mount, by ID. Not supported yet."""
+    """The SSH agents the build can mount, by ID."""
     registries: dict[str, Registry] | None = None
     """
     The credentials for registries, by host, with `*` for any other host.
@@ -381,8 +585,8 @@ class CreateBuildRequest(BaseModel):
     output: list[BuildOutput]
     """
     Where the result goes. At least one output is required. The outputs are
-    pushed one after the other, so a build that fails or is cancelled can
-    leave the first outputs pushed.
+    pushed or imported one after the other, so a build that fails or is
+    cancelled can leave the first outputs pushed or imported.
     """
 
 
@@ -416,6 +620,22 @@ class ErrorBody(BaseModel):
     error: Error | None = None
 
 
+class ListBuildersResponse(BaseModel):
+    """The response message for listing the builders of the caller's tenant."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    builders: list[BuilderStatus] | None = None
+    """
+    The builders, by name and then by metro: one of a name in each metro that
+    has it.
+    """
+
+
 class ListBuildsResponse(BaseModel):
     """The response message for listing the builds of the caller's tenant."""
 
@@ -427,6 +647,11 @@ class ListBuildsResponse(BaseModel):
 
     builds: list[Build] | None = None
     """The builds, newest first."""
+    next: str | None = None
+    """
+    The `after` of the request for the next page, which is opaque. Absent on
+    the last page.
+    """
 
 
 class Position(BaseModel):
@@ -459,6 +684,19 @@ class ProgressGroup(BaseModel):
     """The name the group is rendered under."""
     weak: bool | None = None
     """Whether the group only exists while its vertices are running."""
+
+
+class PruneBuilderResponse(BaseModel):
+    """What a prune freed."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    freed_bytes: int | None = None
+    """The bytes of the records the prune freed."""
 
 
 class Range(BaseModel):
@@ -494,8 +732,9 @@ class Registry(BaseModel):
     """The password to log in with, which is never stored."""
     session: bool | None = None
     """
-    Must be `true`: the client's session answers for the registry. Not
-    supported yet.
+    Must be `true`: the client's session answers for the registry. For the
+    registry of Unikraft Cloud, the caller's token answers when the session
+    has no credentials.
     """
 
 
@@ -531,7 +770,7 @@ class Secret(BaseModel):
     value: str | None = None
     """The value of the secret, at most 500 KiB, which is never stored."""
     session: str | None = None
-    """The ID the client's session serves the secret under. Not supported yet."""
+    """The ID the client's session serves the secret under."""
 
 
 class Source(BaseModel):
@@ -554,7 +793,10 @@ class Source(BaseModel):
     session: str | None = None
     """
     The name the client's buildkit session serves the directory under.
-    Mutually exclusive with `git` and `url`. Not supported yet.
+    Mutually exclusive with `git` and `url`. The build reads only the files
+    it needs, and a `.dockerignore` applies only when the whole `context`
+    directory is the build context. With `session`, a `subdir` or `filename`
+    cannot start with `!` or contain `*`, `?`, `[` or a backslash.
     """
     git: str | None = None
     """
@@ -579,10 +821,11 @@ class Source(BaseModel):
     filename: str | None = None
     """
     The file to read out of the source, relative to `subdir`. Only valid where
-    the source names a single file: `kraftfile`, where it defaults to
-    `Kraftfile`, and `contexts.dockerfile`, where it defaults to the name of
-    the Dockerfile the Kraftfile builds with. A `filename` on any other
-    context is a `400`.
+    the source names a single file: `kraftfile`, where it defaults to the
+    first of `kraft.yaml`, `kraft.yml`, `Kraftfile.yml`, `Kraftfile.yaml` and
+    `Kraftfile` that the source has, and `contexts.dockerfile`, where it
+    defaults to the name of the Dockerfile the Kraftfile builds with. A
+    `filename` on any other context is a `400`.
     """
 
 
@@ -729,7 +972,10 @@ The Kraftfile of a build, in one of three forms: the whole file as a string,
 a source to read it from, or the parsed file as an object. A source has
 `session`, `git` or `url`, and none is a Kraftfile key, so the two object
 forms never collide. Relative paths in the Kraftfile resolve inside the
-build context.
+build context. A source without a `filename` reads the first of
+`kraft.yaml`, `kraft.yml`, `Kraftfile.yml`, `Kraftfile.yaml` and
+`Kraftfile` that it has, and if it has none, the build is the one of a
+request without a `kraftfile`.
 """
 
 
@@ -740,18 +986,24 @@ for _model in (
     Build,
     BuildContexts,
     BuildEvent,
+    BuildHints,
     BuildOutput,
     BuildResult,
     BuildResultImage,
     BuildResultVolume,
     Builder,
     BuilderAutokill,
+    BuilderInstance,
+    BuilderStatus,
+    BuilderUsage,
     CreateBuildRequest,
     Error,
     ErrorBody,
+    ListBuildersResponse,
     ListBuildsResponse,
     Position,
     ProgressGroup,
+    PruneBuilderResponse,
     Range,
     Registry,
     SSHAgent,

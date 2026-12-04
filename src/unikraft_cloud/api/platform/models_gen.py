@@ -126,6 +126,25 @@ that it can run virtual machines of its own. Requires the `nested_virt`
 permission. |
 """
 
+InstanceMigrationState = Literal[
+    "waiting", "queued", "copying", "syncing", "committing", "aborting"
+]
+"""
+The phase of the migration of an instance.
+
+| Phase        | Description |
+|--------------|-------------|
+| `waiting`    | The instance is starting, stopping or draining, and the
+migration waits until it has started or stopped. |
+| `queued`     | The migration waits for a transfer slot on the source node.
+The instance can still be started, stopped and changed. |
+| `copying`    | The instance and the files of its volumes are copied to the
+destination. |
+| `syncing`    | The running instance is transferred to the destination. |
+| `committing` | The migration is being committed. |
+| `aborting`   | The migration is being aborted. |
+"""
+
 InstancePendingUpdateStatus = Literal["pending", "failed"]
 """The status of this update."""
 
@@ -1046,6 +1065,7 @@ class Certificate(BaseModel):
 
     This is typically the primary domain name that the certificate is issued
     for. It represents the main identity that the certificate validates.
+    Reported without the trailing period required on creation.
     """
     subject: str | None = None
     """
@@ -1151,8 +1171,9 @@ class CreateCertificateRequest(BaseModel):
     """
     The common name (CN) of the certificate.
 
-    This must be a fully-qualified domain name (FQDN). Exactly one of `cn`
-    or `common_name` must be specified.
+    This must be a fully-qualified domain name (FQDN) ending with a period
+    `.`, e.g. `funky-town.com.`. Exactly one of `cn` or `common_name` must be
+    specified.
     """
     chain: str
     """
@@ -1498,6 +1519,15 @@ class Image(BaseModel):
     # summary listing or a failed bulk item carries only some of them.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
+    uuid: str | None = None
+    """The UUID of the image. Not returned by the image store."""
+    name: str | None = None
+    """The name of the image, if it has one."""
+    state: str | None = None
+    """
+    The current state of the image (e.g. `ready`). Not returned by the image
+    store.
+    """
     url: str | None = None
     """The image URL."""
     created_at: datetime | None = None
@@ -1520,6 +1550,28 @@ class Image(BaseModel):
     populated (and only ever `true`) for callers with image manager
     permissions; omitted otherwise, including when the image is not pinned.
     """
+    autokill: ImageAutokill | None = None
+    """
+    Automatic unpin-on-idle configuration of the image. Only populated for
+    callers with image manager permissions, on a pinned image that has an
+    autokill time.
+    """
+
+
+class ImageAutokill(BaseModel):
+    """
+    Automatic unpin-on-idle configuration of a pinned image. Only populated
+    for callers with image manager permissions.
+    """
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    time_ms: int | None = None
+    """The image is unpinned after this many milliseconds of inactivity."""
 
 
 class PinImageRequestItem(BaseModel):
@@ -1649,7 +1701,10 @@ class PinImagesResponseImage(BaseModel):
 
 
 class UnpinImageRequestItem(BaseModel):
-    """The request item for unpinning a single image."""
+    """
+    The request item for unpinning a single image. Select the image by exactly
+    one of `uuid` or `url`.
+    """
 
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
@@ -1657,10 +1712,12 @@ class UnpinImageRequestItem(BaseModel):
     # missing one fails at construction rather than at the server.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
-    uuid: str
+    uuid: str | None = None
+    """The UUID of the image to unpin."""
+    url: str | None = None
     """
-    The UUID of the image to unpin. Only UUID is supported; name, URL,
-    tag, and digest are not.
+    The URL of the image to unpin, by tag or by digest. A URL without a
+    digest selects the image the tag currently resolves to on the node.
     """
 
 
@@ -1720,6 +1777,142 @@ class UnpinImagesResponseImage(BaseModel):
     The name of the image. Only set on success, and only if the image
     has a name.
     """
+
+
+class AbortInstanceMigrationsResponse(BaseModel):
+    """
+    The response message for aborting the migration of one or more
+    instance(s) given their UUID(s) or name(s).
+    """
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """The status of the response."""
+    message: str | None = None
+    """An optional message providing additional information about the status."""
+    data: AbortInstanceMigrationsResponseData | None = None
+    """The response data for this request."""
+    errors: list[ResponseError] | None = None
+    """A list of errors which may have occurred during the request."""
+    op_time_us: int | None = None
+    """The operation time in microseconds."""
+
+
+class AbortInstanceMigrationsResponseData(BaseModel):
+    """The response data for this request."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    instances: list[AbortInstanceMigrationsResponseItem] | None = None
+
+
+class AbortInstanceMigrationsResponseItem(BaseModel):
+    """Per-item result for an abort migrations operation."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """Indicates whether the operation was successful for this item."""
+    message: str | None = None
+    """An optional message providing additional information."""
+    error: int | None = None
+    """An optional error code."""
+    uuid: str | None = None
+    """The UUID of the resource."""
+    name: str | None = None
+    """The human-readable name of the resource."""
+
+
+class AcceptInstanceMigrationsRequestItem(BaseModel):
+    """Parameters for accepting a migration on the destination node."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # A field the specification requires is required here too, so a request
+    # missing one fails at construction rather than at the server.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    uuid: str | None = None
+    """
+    The UUID of the instance the token is valid for. If omitted, the token
+    is valid for any instance.
+    """
+    ttl_s: int | None = None
+    """
+    The lifetime of the token until its first use in seconds, at most 3600.
+    Uses the default of the node if 0 or omitted.
+    """
+
+
+class AcceptInstanceMigrationsResponse(BaseModel):
+    """The response message for accepting migrations."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """The status of the response."""
+    message: str | None = None
+    """An optional message providing additional information about the status."""
+    data: AcceptInstanceMigrationsResponseData | None = None
+    """The response data for this request."""
+    errors: list[ResponseError] | None = None
+    """A list of errors which may have occurred during the request."""
+    op_time_us: int | None = None
+    """The operation time in microseconds."""
+
+
+class AcceptInstanceMigrationsResponseData(BaseModel):
+    """The response data for this request."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    instances: list[AcceptInstanceMigrationsResponseItem] | None = None
+
+
+class AcceptInstanceMigrationsResponseItem(BaseModel):
+    """Per-item result for an accept migrations operation."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """Indicates whether the operation was successful for this item."""
+    message: str | None = None
+    """An optional message providing additional information."""
+    error: int | None = None
+    """An optional error code."""
+    uuid: str | None = None
+    """The UUID of the instance the token is valid for, if one was given."""
+    url: str | None = None
+    """The migration URL of this node, to pass to the migrate request."""
+    token: str | None = None
+    """The token for the migration, to pass to the migrate request."""
+    ttl_s: int | None = None
+    """The lifetime of the token until its first use in seconds."""
 
 
 class CheckpointAutokill(BaseModel):
@@ -2462,8 +2655,15 @@ class CreateTemplateInstancesRequestItem(BaseModel):
     timeout_s: int | None = None
     """
     Timeout in seconds to wait for the template instances to be created.
-    A value of -1 means to wait indefinitely until the instance reaches the
-    desired state. No wait performed for a value of 0.
+    No wait is performed for a value of 0, which is the default. The wait is
+    capped at the platform's maximum API timeout (60 seconds by default);
+    larger values are rejected, and a value of -1 waits for that maximum. If
+    several instances are converted in one request, the shortest positive
+    timeout applies to all of them.
+
+    Reaching the timeout is not an HTTP error: the response carries the
+    message `Operation timed out`, and each instance that has not become a
+    template yet is reported with its current `state` and an `error` status.
     """
     autokill: ItemAutokill | None = None
     """Automatic delete-on-idle configuration for the new template."""
@@ -2607,8 +2807,17 @@ class DeleteInstanceByUUIDRequestBody(BaseModel):
 
     timeout_s: int | None = None
     """
-    Timeout in seconds to wait for the instance to be deleted. No wait
-    performed for a value of 0.
+    Timeout in seconds for a graceful stop before the deletion. The platform
+    asks the instance to shut down and waits until it has stopped, so the
+    instance can write its data to its volumes, and the volumes are free when
+    the request returns. If the timeout expires first, the platform stops the
+    instance forcefully. A value of -1 selects the platform's maximum API
+    timeout (60 seconds by default); larger values are rejected.
+
+    With 0, the default, the platform stops the instance forcefully at once
+    and does not wait. The instance can then lose data that it has not yet
+    written to its volumes, and the volumes stay in use for a short time
+    after the request returns.
     """
     dont_retain: bool | None = None
     """
@@ -2633,8 +2842,17 @@ class DeleteInstanceRequestItem(BaseModel):
     """The name of the resource."""
     timeout_s: int | None = None
     """
-    Timeout in seconds to wait for the instance to be deleted. No wait
-    performed for a value of 0.
+    Timeout in seconds for a graceful stop before the deletion. The platform
+    asks the instance to shut down and waits until it has stopped, so the
+    instance can write its data to its volumes, and the volumes are free when
+    the request returns. If the timeout expires first, the platform stops the
+    instance forcefully. A value of -1 selects the platform's maximum API
+    timeout (60 seconds by default); larger values are rejected.
+
+    With 0, the default, the platform stops the instance forcefully at once
+    and does not wait. The instance can then lose data that it has not yet
+    written to its volumes, and the volumes stay in use for a short time
+    after the request returns.
     """
     dont_retain: bool | None = None
     """
@@ -3624,6 +3842,11 @@ class Instance(BaseModel):
     action is `exec`, the `args` field of the schedule specifies the command
     to run inside the instance.
     """
+    migration: InstanceMigration | None = None
+    """
+    The migration of the instance, if it migrates or waits to migrate. Only
+    present for users with the `migration` permission.
+    """
     autokill: InstanceAutokill | None = None
     """
     Automatic delete-on-idle/request-limit configuration.
@@ -3722,6 +3945,36 @@ class InstanceGpu(BaseModel):
     """
 
 
+class InstanceMigration(BaseModel):
+    """The migration of an instance."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    incoming: bool | None = None
+    """
+    Whether the instance is the copy of an incoming migration. Only present
+    on the destination node.
+    """
+    destination: str | None = None
+    """The migration URL of the destination. Only present on the source node."""
+    state: InstanceMigrationState | None = None
+    """The phase of the migration."""
+    total_bytes: int | None = None
+    """
+    The size of the files the migration copies in bytes, including the holes
+    of sparse files. Only present once the migration knows the files.
+    """
+    copied_bytes: int | None = None
+    """
+    The bytes of these files that have been copied. Only present together
+    with total_bytes.
+    """
+
+
 class InstanceNetworkInterface(BaseModel):
     """A network interface attached to an instance."""
 
@@ -3779,10 +4032,35 @@ class InstanceNetworkInterfaceRelay(BaseModel):
     The name of the node the resource is placed on. Only present on metros
     that span multiple nodes.
     """
+    instance: InstanceNetworkInterfaceRelayInstance | None = None
+    """
+    The instance the relay interface is attached to. Omitted if the interface
+    is not attached to an instance.
+    """
     relay_dns: bool | None = None
     """
     Whether DNS traffic is relayed through this interface.
     Defaults to true.
+    """
+
+
+class InstanceNetworkInterfaceRelayInstance(BaseModel):
+    """The instance that a relay interface is attached to."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    uuid: str | None = None
+    """UUID of the instance the relay interface is attached to."""
+    name: str | None = None
+    """Name of the instance the relay interface is attached to."""
+    node: str | None = None
+    """
+    The name of the node the resource is placed on. Only present on metros
+    that span multiple nodes.
     """
 
 
@@ -4065,6 +4343,133 @@ class ItemAutokill(BaseModel):
     """
 
 
+class MigrateInstanceByUUIDRequestBody(BaseModel):
+    """Parameters for migrating the instance to another node."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # A field the specification requires is required here too, so a request
+    # missing one fails at construction rather than at the server.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    destination: MigrateInstanceDestination
+    """The destination, as returned by its accept request."""
+    timeout_s: int | None = None
+    """
+    Timeout in seconds to wait for the migration to end. No wait if 0
+    (default). Use -1 for the largest possible value.
+
+    A migration that waits in the queue or for the instance to start or
+    stop has not ended. If the timeout expires first, the request fails
+    with a timeout and the instance reports the state of its migration.
+    The migration goes on.
+    """
+
+
+class MigrateInstanceDestination(BaseModel):
+    """The destination of a migration, as issued by its accept request."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # A field the specification requires is required here too, so a request
+    # missing one fails at construction rather than at the server.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    url: str
+    """The migration URL that the destination returned."""
+    token: str
+    """The token that the destination returned."""
+
+
+class MigrateInstancesRequestItem(BaseModel):
+    """A single request item to migrate an instance."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # A field the specification requires is required here too, so a request
+    # missing one fails at construction rather than at the server.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    uuid: str | None = None
+    """The UUID of the resource."""
+    name: str | None = None
+    """The name of the resource."""
+    destination: MigrateInstanceDestination
+    """The destination, as returned by its accept request."""
+    timeout_s: int | None = None
+    """
+    Timeout in seconds to wait for the migration to end. No wait if 0
+    (default). Use -1 for the largest possible value.
+
+    A migration that waits in the queue or for the instance to start or
+    stop has not ended. If the timeout expires first, the request fails
+    with a timeout and the instance reports the state of its migration.
+    The migration goes on.
+    """
+
+
+class MigrateInstancesResponse(BaseModel):
+    """
+    The response message for migrating one or more instance(s) given their
+    UUID(s) or name(s).
+    """
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """The status of the response."""
+    message: str | None = None
+    """An optional message providing additional information about the status."""
+    data: MigrateInstancesResponseData | None = None
+    """The response data for this request."""
+    errors: list[ResponseError] | None = None
+    """A list of errors which may have occurred during the request."""
+    op_time_us: int | None = None
+    """The operation time in microseconds."""
+
+
+class MigrateInstancesResponseData(BaseModel):
+    """The response data for this request."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    instances: list[MigrateInstancesResponseMigratedInstance] | None = None
+
+
+class MigrateInstancesResponseMigratedInstance(BaseModel):
+    """Per-item result for a migrate instances operation."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: ResponseStatus | None = None
+    """Indicates whether the operation was successful for this item."""
+    message: str | None = None
+    """An optional message providing additional information."""
+    error: int | None = None
+    """An optional error code."""
+    uuid: str | None = None
+    """The UUID of the resource."""
+    name: str | None = None
+    """The human-readable name of the resource."""
+    migration: InstanceMigration | None = None
+    """
+    The migration of the instance. Present if the request did not wait,
+    or if the wait timed out.
+    """
+
+
 class NetworkInterfaceRelay(BaseModel):
     """An object that routes all traffic through another interface."""
 
@@ -4159,8 +4564,10 @@ class Schedule(BaseModel):
     """
     The command to execute when the action is `exec`.
 
-    Required when `action` is `SCHEDULE_ACTION_EXEC`, ignored otherwise.
-    Each element is a separate argument; the first element is the executable.
+    Required and non-empty when `action` is `exec`, and rejected for any
+    other action, even when empty. Each element is a separate argument; the
+    first element is the executable. At most 128 arguments, and the encoded
+    command must fit in 1024 bytes.
     """
 
 
@@ -4330,7 +4737,10 @@ class StopInstanceByUUIDRequestBody(BaseModel):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
     force: bool | None = None
-    """Whether to immediately force stop the instance."""
+    """
+    Whether to immediately force stop the instance. Cannot be combined with
+    a non-zero `drain_timeout_ms`.
+    """
     drain_timeout_ms: int | None = None
     """
     Timeout for draining connections in milliseconds.
@@ -4339,7 +4749,9 @@ class StopInstanceByUUIDRequestBody(BaseModel):
     phase. The instance is stopped when the last
     connection has been closed or the timeout expired.
     The maximum timeout may vary. Use -1 for the
-    largest possible value. Ignored if force is set.
+    largest possible value. Must be 0 or omitted if
+    force is set; any other value, including -1, is
+    rejected.
 
     Note: This endpoint does not block. Use the wait
     endpoint for the instance to reach the stopped
@@ -4373,7 +4785,10 @@ class StopInstancesRequestItem(BaseModel):
     name: str | None = None
     """The name of the resource."""
     force: bool | None = None
-    """Whether to immediately force stop the instance."""
+    """
+    Whether to immediately force stop the instance. Cannot be combined with
+    a non-zero `drain_timeout_ms`.
+    """
     drain_timeout_ms: int | None = None
     """
     Timeout for draining connections in milliseconds.
@@ -4382,7 +4797,9 @@ class StopInstancesRequestItem(BaseModel):
     phase. The instance is stopped when the last
     connection has been closed or the timeout expired.
     The maximum timeout may vary. Use -1 for the
-    largest possible value. Ignored if force is set.
+    largest possible value. Must be 0 or omitted if
+    force is set; any other value, including -1, is
+    rejected.
 
     Note: This endpoint does not block. Use the wait
     endpoint for the instance to reach the stopped
@@ -5014,21 +5431,30 @@ class WaitInstanceByUUIDRequestBody(BaseModel):
     # missing one fails at construction rather than at the server.
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
-    state: InstanceState
+    state: InstanceState | None = None
     """The desired state to wait for. Default is `running`."""
     timeout_ms: int | None = None
     """
     Deprecated: Use `timeout_s` instead. Timeout in milliseconds to
     wait for the instance to reach the desired state. If `timeout_s` is
     not set, this value is converted by rounding up to the next full
-    second. A value of -1 means to wait indefinitely.
+    second. A value of -1 selects the platform's maximum API timeout
+    (60000 ms by default); larger values are rejected.
     """
     timeout_s: int | None = None
     """
     Timeout in seconds to wait for the instance to reach the desired
-    state. If the timeout is reached, the request will fail with an
-    error. A value of -1 means to wait indefinitely until the instance
-    reaches the desired state. No wait performed for a value of 0.
+    state. Every wait is capped at the platform's maximum API timeout
+    (60 seconds by default); larger values are rejected. A value of 0 or
+    -1, or omitting the timeout, waits for that maximum; there is no way
+    to wait indefinitely or to skip the wait. If several instances are
+    waited for in one request, the shortest positive timeout applies to
+    all of them.
+
+    Reaching the timeout is not an HTTP error: the response carries the
+    message `Operation timed out`, and each instance that has not reached
+    the desired state is reported with its current `state` and an `error`
+    status.
     """
 
 
@@ -5052,14 +5478,23 @@ class WaitInstancesRequestItem(BaseModel):
     Deprecated: Use `timeout_s` instead. Timeout in milliseconds to
     wait for the instance to reach the desired state. If `timeout_s` is
     not set, this value is converted by rounding up to the next full
-    second. A value of -1 means to wait indefinitely.
+    second. A value of -1 selects the platform's maximum API timeout
+    (60000 ms by default); larger values are rejected.
     """
     timeout_s: int | None = None
     """
     Timeout in seconds to wait for the instance to reach the desired
-    state. If the timeout is reached, the request will fail with an
-    error. A value of -1 means to wait indefinitely until the instance
-    reaches the desired state. No wait performed for a value of 0.
+    state. Every wait is capped at the platform's maximum API timeout
+    (60 seconds by default); larger values are rejected. A value of 0 or
+    -1, or omitting the timeout, waits for that maximum; there is no way
+    to wait indefinitely or to skip the wait. If several instances are
+    waited for in one request, the shortest positive timeout applies to
+    all of them.
+
+    Reaching the timeout is not an HTTP error: the response carries the
+    message `Operation timed out`, and each instance that has not reached
+    the desired state is reported with its current `state` and an `error`
+    status.
     """
 
 
@@ -7326,6 +7761,7 @@ for _model in (
     GetImagesResponse,
     GetImagesResponseData,
     Image,
+    ImageAutokill,
     PinImageRequestItem,
     PinImageRequestItemAutokill,
     PinImagesResponse,
@@ -7335,6 +7771,13 @@ for _model in (
     UnpinImagesResponse,
     UnpinImagesResponseData,
     UnpinImagesResponseImage,
+    AbortInstanceMigrationsResponse,
+    AbortInstanceMigrationsResponseData,
+    AbortInstanceMigrationsResponseItem,
+    AcceptInstanceMigrationsRequestItem,
+    AcceptInstanceMigrationsResponse,
+    AcceptInstanceMigrationsResponseData,
+    AcceptInstanceMigrationsResponseItem,
     CheckpointAutokill,
     CheckpointHistoryEntry,
     CreateCheckpointInstancesRequestItem,
@@ -7392,8 +7835,10 @@ for _model in (
     InstanceAutokill,
     InstanceCloneSource,
     InstanceGpu,
+    InstanceMigration,
     InstanceNetworkInterface,
     InstanceNetworkInterfaceRelay,
+    InstanceNetworkInterfaceRelayInstance,
     InstancePendingUpdate,
     InstancePlugin,
     InstancePluginAuthorization,
@@ -7405,6 +7850,12 @@ for _model in (
     InstanceTemplateAutokill,
     InstanceVolume,
     ItemAutokill,
+    MigrateInstanceByUUIDRequestBody,
+    MigrateInstanceDestination,
+    MigrateInstancesRequestItem,
+    MigrateInstancesResponse,
+    MigrateInstancesResponseData,
+    MigrateInstancesResponseMigratedInstance,
     NetworkInterfaceRelay,
     PluginAuthorization,
     Schedule,
