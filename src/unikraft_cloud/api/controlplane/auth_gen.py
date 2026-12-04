@@ -23,7 +23,11 @@ class AuthApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> AsyncIterator[models.CheckAuthorizationResponse]:
-        """Check Authorization of Sign-In Request"""
+        """
+        Check the authorization status of a request.  The responses are streamed
+        back to the client, indicating whether the signin request is authorized or
+        not.
+        """
         return self.stream(
             models.CheckAuthorizationResponse,
             method="POST",
@@ -41,7 +45,7 @@ class AuthApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.GetAuthorizationResponse:
-        """Get Authorization Status"""
+        """Get authorization details for a token."""
         return await self.request(
             models.GetAuthorizationResponse,
             method="GET",
@@ -59,7 +63,10 @@ class AuthApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.RequestSigninResponse:
-        """Request Sign-In"""
+        """
+        Initiate the sign-in process and return an authorization URL.  The user
+        should be redirected to this URL to complete the sign-in.
+        """
         return await self.request(
             models.RequestSigninResponse,
             method="POST",

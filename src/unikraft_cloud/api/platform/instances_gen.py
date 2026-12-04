@@ -16,6 +16,62 @@ class InstancesApi(ApiClient):
     envelope. The idiomatic clients are built on top of this.
     """
 
+    async def abort_instance_migration_by_uuid(
+        self,
+        uuid: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        timeout: TimeoutOption = UNSET,
+    ) -> models.AbortInstanceMigrationsResponse:
+        """Abort Instance Migration by UUID"""
+        return await self.request(
+            models.AbortInstanceMigrationsResponse,
+            method="PUT",
+            path=f"/v1/instances/{quote(uuid, safe='')}/migrate/abort",
+            headers=headers,
+            base_url=base_url,
+            timeout=timeout,
+        )
+
+    async def abort_instance_migrations(
+        self,
+        *,
+        body: list[models.NameOrUUID],
+        headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        timeout: TimeoutOption = UNSET,
+    ) -> models.AbortInstanceMigrationsResponse:
+        """Abort Instance Migrations"""
+        return await self.request(
+            models.AbortInstanceMigrationsResponse,
+            method="PUT",
+            path="/v1/instances/migrate/abort",
+            body=body,
+            headers=headers,
+            base_url=base_url,
+            timeout=timeout,
+        )
+
+    async def accept_instance_migrations(
+        self,
+        *,
+        body: list[models.AcceptInstanceMigrationsRequestItem] | None = None,
+        headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        timeout: TimeoutOption = UNSET,
+    ) -> models.AcceptInstanceMigrationsResponse:
+        """Accept Instance Migrations"""
+        return await self.request(
+            models.AcceptInstanceMigrationsResponse,
+            method="PUT",
+            path="/v1/instances/migrate/accept",
+            body=body,
+            headers=headers,
+            base_url=base_url,
+            timeout=timeout,
+        )
+
     async def create_checkpoint_instances(
         self,
         *,
@@ -524,6 +580,45 @@ class InstancesApi(ApiClient):
                 "sortby": sortby,
                 "tags": comma_separated(tags),
             },
+            headers=headers,
+            base_url=base_url,
+            timeout=timeout,
+        )
+
+    async def migrate_instance_by_uuid(
+        self,
+        uuid: str,
+        *,
+        body: models.MigrateInstanceByUUIDRequestBody,
+        headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        timeout: TimeoutOption = UNSET,
+    ) -> models.MigrateInstancesResponse:
+        """Migrate Instance by UUID"""
+        return await self.request(
+            models.MigrateInstancesResponse,
+            method="PUT",
+            path=f"/v1/instances/{quote(uuid, safe='')}/migrate",
+            body=body,
+            headers=headers,
+            base_url=base_url,
+            timeout=timeout,
+        )
+
+    async def migrate_instances(
+        self,
+        *,
+        body: list[models.MigrateInstancesRequestItem],
+        headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        timeout: TimeoutOption = UNSET,
+    ) -> models.MigrateInstancesResponse:
+        """Migrate Instances"""
+        return await self.request(
+            models.MigrateInstancesResponse,
+            method="PUT",
+            path="/v1/instances/migrate",
+            body=body,
             headers=headers,
             base_url=base_url,
             timeout=timeout,

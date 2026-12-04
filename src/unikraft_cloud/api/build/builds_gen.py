@@ -93,6 +93,7 @@ class BuildsApi(ApiClient):
         *,
         status: models.BuildStatus | None = None,
         limit: int | None = None,
+        after: str | None = None,
         headers: Mapping[str, str] | None = None,
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
@@ -105,6 +106,7 @@ class BuildsApi(ApiClient):
             query={
                 "status": status,
                 "limit": limit,
+                "after": after,
             },
             headers=headers,
             base_url=base_url,

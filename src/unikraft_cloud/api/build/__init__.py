@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from ...core.http import ApiClient, ApiClientConfig, ApiClientGroup
 from . import models_gen as models
+from .builders_gen import BuildersApi
 from .builds_gen import BuildsApi
 
-__all__ = ["ApiClient", "ApiClientConfig", "BuildApi", "BuildsApi", "models"]
+__all__ = ["ApiClient", "ApiClientConfig", "BuildApi", "BuildersApi", "BuildsApi", "models"]
 
 
 class BuildApi(ApiClientGroup):
@@ -32,4 +33,5 @@ class BuildApi(ApiClientGroup):
 
     def __init__(self, config: ApiClientConfig) -> None:
         super().__init__(config)
+        self.builders = BuildersApi(self.config)
         self.builds = BuildsApi(self.config)

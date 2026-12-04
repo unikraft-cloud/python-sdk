@@ -25,7 +25,11 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.DestroyNodeResponse:
-        """Delete Node Nodes"""
+        """
+        Delete one or more nodes.
+
+        Batch deletion of nodes by their identifiers.
+        """
         return await self.request(
             models.DestroyNodeResponse,
             method="DELETE",
@@ -48,7 +52,13 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.DestroyNodeResponse:
-        """Delete Node Node by UUID"""
+        """
+        Destroy (delete) a node by its UUID.
+
+        Deprovisions and deletes the node. The node will transition to
+        DEPROVISIONING state and then be removed. If the node has a delete lock,
+        this operation will fail unless the lock is first removed.
+        """
         return await self.request(
             models.DestroyNodeResponse,
             method="DELETE",
@@ -69,7 +79,7 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListNodesResponse:
-        """Get Node Node by UUID"""
+        """Get a single node by its UUID."""
         return await self.request(
             models.ListNodesResponse,
             method="GET",
@@ -88,7 +98,12 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListMachineTypesResponse:
-        """List Machine Types"""
+        """
+        List available machine types for a provider.
+
+        Returns the machine types (instance types) available for provisioning
+        on the specified cloud provider.
+        """
         return await self.request(
             models.ListMachineTypesResponse,
             method="GET",
@@ -111,11 +126,17 @@ class NodeServiceApi(ApiClient):
         metro: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        body: list[models.NameOrUUID] | None = None,
         headers: Mapping[str, str] | None = None,
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListNodesResponse:
-        """List Node Nodes"""
+        """
+        Get one or more nodes.
+
+        Returns nodes matching the specified filters. If no filters are
+        provided, all nodes are returned.
+        """
         return await self.request(
             models.ListNodesResponse,
             method="GET",
@@ -129,6 +150,7 @@ class NodeServiceApi(ApiClient):
                 "limit": limit,
                 "offset": offset,
             },
+            body=body,
             headers=headers,
             base_url=base_url,
             timeout=timeout,
@@ -142,7 +164,12 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListRegionsResponse:
-        """List Regions"""
+        """
+        List available regions for a provider.
+
+        Returns the regions available for provisioning on the specified cloud
+        provider, including availability zone information.
+        """
         return await self.request(
             models.ListRegionsResponse,
             method="GET",
@@ -160,7 +187,13 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ProvisionNodeResponse:
-        """Create Node Node"""
+        """
+        Create a new node.
+
+        Creates a new compute node on the specified cloud provider. The node
+        will go through provisioning (PROVISIONING state) and configuration
+        (CONFIGURING state) before becoming ready (READY state) for use.
+        """
         return await self.request(
             models.ProvisionNodeResponse,
             method="POST",
@@ -180,7 +213,12 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.UpdateNodesResponse:
-        """Update Node Node by UUID"""
+        """
+        Update a node by its UUID.
+
+        Updates mutable properties of a node such as tags, delete lock,
+        or SSH keys.
+        """
         return await self.request(
             models.UpdateNodesResponse,
             method="PATCH",
@@ -202,7 +240,11 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.UpdateNodesResponse:
-        """Update Node Nodes"""
+        """
+        Update one or more nodes.
+
+        Batch update of mutable properties for multiple nodes.
+        """
         return await self.request(
             models.UpdateNodesResponse,
             method="PATCH",
@@ -228,7 +270,12 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.WaitNodesResponse:
-        """Wait for Node Node State by UUID"""
+        """
+        Wait for a node to reach a specific state.
+
+        Blocks until the specified node reaches one of the desired states
+        or the timeout is reached.
+        """
         return await self.request(
             models.WaitNodesResponse,
             method="GET",
@@ -253,7 +300,7 @@ class NodeServiceApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.WaitNodesResponse:
-        """Wait for Node Nodes States"""
+        """Wait for multiple nodes to reach specific states."""
         return await self.request(
             models.WaitNodesResponse,
             method="GET",
