@@ -24,7 +24,7 @@ provisioned.
 MutableNodeOperation = Literal["set", "add", "del"]
 """The operations available on a node's mutable properties."""
 
-MutableNodeProperty = Literal["tags", "delete_lock", "ssh_keys"]
+MutableNodeProperty = Literal["tags", "delete_lock", "ssh_keys", "api_endpoint"]
 """The mutable properties of a node which can be updated."""
 
 NodeState = Literal[
@@ -161,16 +161,13 @@ class CheckAuthorizationResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: CheckAuthorizationResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
     """A list of errors which may have occurred during the request."""
     op_time_us: int | None = None
-    """
-    The operation time in microseconds.  This is the time it took to process
-    the request and generate the response.
-    """
+    """The operation time in microseconds."""
 
 
 class CheckAuthorizationResponseData(BaseModel):
@@ -222,7 +219,7 @@ class DestroyNodeResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: DestroyNodeResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -254,16 +251,13 @@ class GetAuthorizationResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: GetAuthorizationResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
     """A list of errors which may have occurred during the request."""
     op_time_us: int | None = None
-    """
-    The operation time in microseconds.  This is the time it took to process
-    the request and generate the response.
-    """
+    """The operation time in microseconds."""
 
 
 class GetAuthorizationResponseData(BaseModel):
@@ -281,6 +275,8 @@ class GetAuthorizationResponseData(BaseModel):
     """The global image registry."""
     organization_uuid: str | None = None
     """The UUID of the organization the token is associated with."""
+    permissions: list[str] | None = None
+    """The permissions of the organization that are not revoked."""
 
 
 class Image(BaseModel):
@@ -314,6 +310,8 @@ class ImageTag(BaseModel):
 
 
 class ListImagesResponse(BaseModel):
+    """Standard response envelope wrapping all API responses."""
+
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
     # Every field is optional: one response shape serves several requests, and a
@@ -323,16 +321,13 @@ class ListImagesResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ListImagesResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
     """A list of errors which may have occurred during the request."""
     op_time_us: int | None = None
-    """
-    The operation time in microseconds.  This is the time it took to process
-    the request and generate the response.
-    """
+    """The operation time in microseconds."""
 
 
 class ListImagesResponseData(BaseModel):
@@ -358,7 +353,7 @@ class ListMachineTypesResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ListMachineTypesResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -379,6 +374,8 @@ class ListMachineTypesResponseData(BaseModel):
 
 
 class ListMetroResponse(BaseModel):
+    """Standard response envelope wrapping all API responses."""
+
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
     # Every field is optional: one response shape serves several requests, and a
@@ -388,16 +385,13 @@ class ListMetroResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ListMetroResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
     """A list of errors which may have occurred during the request."""
     op_time_us: int | None = None
-    """
-    The operation time in microseconds.  This is the time it took to process
-    the request and generate the response.
-    """
+    """The operation time in microseconds."""
 
 
 class ListMetroResponseData(BaseModel):
@@ -423,7 +417,7 @@ class ListNodesResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ListNodesResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -457,7 +451,7 @@ class ListRegionsResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ListRegionsResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -525,7 +519,7 @@ class Metro(BaseModel):
 
 
 class NameOrUUID(BaseModel):
-    """An identifier for a resource.  Either a name or a UUID."""
+    """An identifier for a node.  Either a name or a UUID."""
 
     # Fields the specification does not describe are kept rather than dropped,
     # so a newly added one survives a round trip and does not break this client.
@@ -537,6 +531,11 @@ class NameOrUUID(BaseModel):
     """The UUID of the resource."""
     name: str | None = None
     """The name of the resource."""
+    metro: str | None = None
+    """
+    (Only applies when using global control plane).
+    The metro of the resource.
+    """
 
 
 class Node(BaseModel):
@@ -619,99 +618,6 @@ class Node(BaseModel):
     """The API endpoint for the node, used to connect to the node's platform SDK."""
 
 
-class NodeActivateRequest(BaseModel):
-    """The request message for certificate activation."""
-
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # A field the specification requires is required here too, so a request
-    # missing one fails at construction rather than at the server.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    csr: str
-    """
-    The certificate signing request (CSR) for the license which is base64
-    encoded.
-    """
-    secret: str | None = None
-    """
-    An opaque secret for first-time activation. On renewal (where the node's
-    public key is already known), this field is omitted and the CSR
-    self-signature is used as proof of key possession.
-    """
-    serial: str | None = None
-    """The serial number of the last issued certificate."""
-
-
-class NodeActivateResponse(BaseModel):
-    """The response message for certificate activation."""
-
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # Every field is optional: one response shape serves several requests, and a
-    # summary listing or a failed bulk item carries only some of them.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    status: ResponseStatus | None = None
-    """The status of the response."""
-    message: str | None = None
-    """/ An optional message providing additional information about the response."""
-    data: NodeActivateResponseData | None = None
-    """The response data for this request."""
-    errors: list[ResponseError] | None = None
-    """A list of errors which may have occurred during the request."""
-    op_time_us: int | None = None
-    """The operation time in microseconds."""
-
-
-class NodeActivateResponseData(BaseModel):
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # Every field is optional: one response shape serves several requests, and a
-    # summary listing or a failed bulk item carries only some of them.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    license: str | None = None
-    """The issued license certificate in base64 URL encoded PEM format."""
-
-
-class NodeDeactivateRequest(BaseModel):
-    """
-    The request message for license deactivation. The caller is identified by
-    an HTTP message signature (RFC 9421) made with the node's stable private
-    key, the same mechanism used by the private node-facing APIs (e.g.
-    NodeHeartbeat) -- not by any field in this message.
-    """
-
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # A field the specification requires is required here too, so a request
-    # missing one fails at construction rather than at the server.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    serial: str
-    """The serial number of the last issued certificate."""
-
-
-class NodeDeactivateResponse(BaseModel):
-    """The response message for license deactivation."""
-
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # Every field is optional: one response shape serves several requests, and a
-    # summary listing or a failed bulk item carries only some of them.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    status: ResponseStatus | None = None
-    """The status of the response."""
-    message: str | None = None
-    """An optional message providing additional information about the response."""
-    errors: list[ResponseError] | None = None
-    """A list of errors which may have occurred during the request."""
-    op_time_us: int | None = None
-    """The operation time in microseconds."""
-
-
 class ProvisionNodeRequest(BaseModel):
     """Request message for creating a new node."""
 
@@ -759,7 +665,7 @@ class ProvisionNodeResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: ProvisionNodeResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -853,16 +759,13 @@ class RequestSigninResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: RequestSigninResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
     """A list of errors which may have occurred during the request."""
     op_time_us: int | None = None
-    """
-    The operation time in microseconds.  This is the time it took to process
-    the request and generate the response.
-    """
+    """The operation time in microseconds."""
 
 
 class RequestSigninResponseData(BaseModel):
@@ -881,19 +784,6 @@ class RequestSigninResponseData(BaseModel):
     """
 
 
-class ResponseError(BaseModel):
-    """The error response message for an API request."""
-
-    # Fields the specification does not describe are kept rather than dropped,
-    # so a newly added one survives a round trip and does not break this client.
-    # Every field is optional: one response shape serves several requests, and a
-    # summary listing or a failed bulk item carries only some of them.
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
-
-    status: int | None = None
-    """The HTTP status code of the error."""
-
-
 class SSHKey(BaseModel):
     """SSHKey represents an SSH public key for authentication."""
 
@@ -910,6 +800,19 @@ class SSHKey(BaseModel):
     The SSH public key in OpenSSH format (e.g., "ssh-rsa AAAA... user@host"
     or "ssh-ed25519 AAAA... user@host").
     """
+
+
+class ResponseError(BaseModel):
+    """The error response message for an API request."""
+
+    # Fields the specification does not describe are kept rather than dropped,
+    # so a newly added one survives a round trip and does not break this client.
+    # Every field is optional: one response shape serves several requests, and a
+    # summary listing or a failed bulk item carries only some of them.
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: int | None = None
+    """The HTTP status code of the error."""
 
 
 class UpdateNodePayload(BaseModel):
@@ -931,6 +834,7 @@ class UpdateNodePayload(BaseModel):
     - TAGS: google.protobuf.Struct with key-value pairs
     - DELETE_LOCK: google.protobuf.Value with boolean
     - SSH_KEYS: google.protobuf.ListValue with SSHKey objects
+    - API_ENDPOINT: the URL as plain text
     """
 
 
@@ -946,7 +850,7 @@ class UpdateNodesResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: UpdateNodesResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -978,7 +882,7 @@ class WaitNodesResponse(BaseModel):
     status: ResponseStatus | None = None
     """The status of the response."""
     message: str | None = None
-    """An optional message providing additional information about the response."""
+    """An optional message providing additional information about the status."""
     data: WaitNodesResponseData | None = None
     """The response data for this request."""
     errors: list[ResponseError] | None = None
@@ -1028,11 +932,6 @@ for _model in (
     Metro,
     NameOrUUID,
     Node,
-    NodeActivateRequest,
-    NodeActivateResponse,
-    NodeActivateResponseData,
-    NodeDeactivateRequest,
-    NodeDeactivateResponse,
     ProvisionNodeRequest,
     ProvisionNodeResponse,
     ProvisionNodeResponseData,
@@ -1040,8 +939,8 @@ for _model in (
     RequestSigninRequest,
     RequestSigninResponse,
     RequestSigninResponseData,
-    ResponseError,
     SSHKey,
+    ResponseError,
     UpdateNodePayload,
     UpdateNodesResponse,
     UpdateNodesResponseData,

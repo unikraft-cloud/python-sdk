@@ -24,7 +24,7 @@ class ImagesApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListImagesResponse:
-        """List Images"""
+        """ListImages lists all images for the authenticated user."""
         return await self.request(
             models.ListImagesResponse,
             method="GET",

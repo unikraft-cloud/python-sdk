@@ -22,7 +22,7 @@ class MetrosApi(ApiClient):
         base_url: str | None = None,
         timeout: TimeoutOption = UNSET,
     ) -> models.ListMetroResponse:
-        """Get Metros"""
+        """ListMetros lists all available metros."""
         return await self.request(
             models.ListMetroResponse,
             method="GET",

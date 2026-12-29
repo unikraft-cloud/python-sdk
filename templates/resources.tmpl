@@ -210,15 +210,19 @@ class {{ pascalcase $tag }}Api(ApiClient):
 {{- /* A method makes one transport call, which decodes one media type into
        one model. A success response the templates cannot return, one without
        a schema, several media types, several models, or a payload next to no
-       payload are refused rather than discarded. */ -}}
+       payload are refused rather than discarded. The exception is a media
+       type offered next to JSON: the transport asks for exactly
+       `application/json`, so the alternative never arrives. */ -}}
 {{- $kinds := list -}}
 {{- $rets := list -}}
 {{- $none := false -}}
 {{- range $entry := $success -}}
 {{- with $entry.Ref -}}{{- with .Value -}}
 {{- if not .Content -}}{{- $none = true -}}{{- end -}}
+{{- $json := index .Content "application/json" -}}
 {{- range $media, $content := .Content -}}
-{{- if or (eq $media "application/json") (eq $media "text/event-stream") -}}
+{{- if and $json (ne $media "application/json") -}}
+{{- else if or (eq $media "application/json") (eq $media "text/event-stream") -}}
 {{- if not $content.Schema -}}
 {{- fail (printf "%s %s: the %s response is %s without a schema, so the templates have no model to parse it into" $.Method $.Path $entry.Code $media) -}}
 {{- end -}}
