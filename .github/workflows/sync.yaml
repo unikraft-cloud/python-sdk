@@ -21,18 +21,19 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         ref: ${{ inputs.channel }}
 
     - name: Install Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
-        go-version: stable
+        go-version: 1.27.4
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v4
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       with:
+        version: 0.13.8
         enable-cache: true
 
     - name: Generate
@@ -54,12 +55,12 @@ jobs:
         echo "name=${BRANCH}" >>"${GITHUB_OUTPUT}"
 
     - name: Create pull request
-      uses: peter-evans/create-pull-request@v6
+      uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
       with:
         token: ${{ secrets.GH_PAT }}
         base: ${{ inputs.channel }}
-        commit-message: "sync: Update Python SDK from OpenAPI spec"
-        title: "sync: Update Python SDK from OpenAPI spec"
+        commit-message: "chore: Update Python SDK from OpenAPI spec"
+        title: "chore: Update Python SDK from OpenAPI spec"
         branch: ${{ steps.id.outputs.name }}
         committer: Unikraft Bot <monkey@unikraft.io>
         author: Unikraft Bot <monkey@unikraft.io>
